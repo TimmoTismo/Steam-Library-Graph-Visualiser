@@ -1,0 +1,1166 @@
+---
+
+project:
+name: "Steam Library Graph Visualiser"
+type: "personal-project"
+status: "planned"
+primary_language: "Python"
+operating_system: "Windows"
+
+objectives:
+primary:
+- "Visualise an owned Steam game library as an interactive network graph."
+- "Represent relationships between games, tags, genres, developers, and publishers."
+- "Allow interactive exploration of the graph through a web interface."
+- "Allow the user to search for games and expand the graph around selected nodes."
+- "Keep the graph data in Neo4j."
+secondary:
+- "Support Steam wishlist games as an optional extension."
+- "Allow filtering and visual exploration based on ownership, tags, genres, and other metadata."
+explicitly_out_of_scope:
+- "Do not build a recommendation engine."
+- "Do not automatically recommend what game the user should play."
+- "Do not optimise for recommendation scoring."
+- "Do not build a Steam client replacement."
+- "Do not render the entire library graph by default."
+
+user_context:
+python_experience_since: 2018
+uses_git: true
+uses_uv: true
+docker_already_installed: true
+neo4j_locally_installed: false
+preferred_database_runtime: "Docker"
+platform: "Windows"
+
+core_principles:
+- "Prefer simple architecture over unnecessary abstractions."
+- "Neo4j is the source of truth for graph data."
+- "Do not require Neo4j to be installed directly on Windows."
+- "Run Neo4j in Docker using Docker Compose."
+- "Separate Steam ingestion from graph persistence."
+- "Cache raw external data before transforming it."
+- "Use idempotent imports."
+- "Do not expose Neo4j internal objects directly to the frontend."
+- "The frontend should request focused graph subgraphs rather than the entire database."
+- "Build and validate each phase before starting the next phase."
+- "Do not introduce recommendation-system concepts unless explicitly requested later."
+
+architecture:
+overview: |
+Steam
+|
+v
+Python Steam importer
+|
++--> Raw/cache data
+|
+v
+Normalised domain models
+|
+v
+Neo4j running in Docker
+|
+v
+FastAPI
+|
+v
+Interactive browser graph
+
+components:
+steam:
+responsibility:
+- "Retrieve owned Steam games."
+- "Optionally retrieve wishlist games."
+- "Retrieve/enrich game metadata."
+- "Provide playtime and last-played information."
+must_not:
+- "Be queried directly by the frontend."
+- "Be required for normal graph exploration once data has been imported."
+
+```
+ingestion:
+  technology: "Python"
+  responsibilities:
+    - "Retrieve Steam data."
+    - "Persist raw responses."
+    - "Normalise external data into internal models."
+    - "Validate data."
+    - "Import data into Neo4j."
+    - "Perform idempotent updates."
+
+database:
+  technology: "Neo4j Community"
+  runtime: "Docker Compose"
+  responsibility:
+    - "Persist the graph."
+    - "Provide graph traversal queries."
+    - "Provide filtered subgraphs for the API."
+
+backend:
+  technology: "FastAPI"
+  responsibilities:
+    - "Expose graph queries through a small HTTP API."
+    - "Translate frontend requests into parameterised Cypher queries."
+    - "Return a stable graph JSON representation."
+    - "Keep Neo4j implementation details out of the frontend."
+
+frontend:
+  preferred_architecture: "Small TypeScript/JavaScript web application"
+  graph_library_candidate: "Cytoscape.js"
+  responsibilities:
+    - "Render an interactive network graph."
+    - "Allow zooming and panning."
+    - "Allow node dragging."
+    - "Allow node selection."
+    - "Allow graph expansion."
+    - "Allow search."
+    - "Allow filtering."
+    - "Display selected-game metadata."
+
+infrastructure:
+  database_runtime: "Docker Compose"
+  host_requirements:
+    - "Windows"
+    - "Docker Desktop"
+    - "Python"
+    - "uv"
+    - "Git"
+    - "Node.js/npm if TypeScript frontend is used"
+```
+
+graph_model:
+nodes:
+Game:
+identity: "appid"
+properties:
+- "appid"
+- "name"
+- "release_date"
+- "header_image"
+- "playtime_minutes"
+- "last_played"
+- "owned"
+- "wishlist"
+
+```
+Genre:
+  identity: "name"
+  properties:
+    - "name"
+
+Tag:
+  identity: "name"
+  properties:
+    - "name"
+
+Developer:
+  identity: "name"
+  properties:
+    - "name"
+
+Publisher:
+  identity: "name"
+  properties:
+    - "name"
+```
+
+relationships:
+- "(:Game)-[:HAS_GENRE]->(:Genre)"
+- "(:Game)-[:HAS_TAG]->(:Tag)"
+- "(:Game)-[:DEVELOPED_BY]->(:Developer)"
+- "(:Game)-[:PUBLISHED_BY]->(:Publisher)"
+
+possible_future_nodes:
+- "Platform"
+
+explicitly_deferred_relationships:
+- "(:Game)-[:SIMILAR_TO]->(:Game)"
+
+modelling_notes:
+- "Do not initially create a User node because this is a single-user personal application."
+- "owned and wishlist should initially be Game properties."
+- "A richer User/Game relationship model can be introduced later if required."
+- "Game-to-game similarity should be derived from shared graph structure rather than stored as a primary relationship."
+
+repository_structure:
+proposed:
+- "pyproject.toml"
+- "uv.lock"
+- "README.md"
+- ".gitignore"
+- ".env.example"
+- "docker/compose.yaml"
+- "docker/.env"
+- "src/steam_graph/**init**.py"
+- "src/steam_graph/config.py"
+- "src/steam_graph/steam/client.py"
+- "src/steam_graph/steam/models.py"
+- "src/steam_graph/steam/normalise.py"
+- "src/steam_graph/neo4j/client.py"
+- "src/steam_graph/neo4j/schema.py"
+- "src/steam_graph/neo4j/repository.py"
+- "src/steam_graph/visualisation/queries.py"
+- "src/steam_graph/visualisation/api.py"
+- "scripts/initialise_db.py"
+- "scripts/import_library.py"
+- "scripts/update_library.py"
+- "tests/steam/"
+- "tests/neo4j/"
+- "tests/visualisation/"
+- "data/raw/"
+
+data_policy:
+- "Do not commit secrets."
+- "Do not commit .env files."
+- "Raw Steam responses may be stored locally for debugging/reproducibility."
+- "Consider whether raw Steam responses contain any data that should not be committed before adding them to version control."
+- "Neo4j database files should remain in a Docker named volume rather than the Git repository."
+
+environment:
+python:
+package_manager: "uv"
+dependencies:
+initial:
+- "neo4j"
+- "pydantic"
+- "python-dotenv"
+- "httpx"
+development:
+- "pytest"
+
+neo4j:
+runtime: "Docker"
+compose_file: "docker/compose.yaml"
+default_ports:
+browser: 7474
+bolt: 7687
+environment:
+uri: "neo4j://localhost:7687"
+username: "neo4j"
+database: "neo4j"
+persistence:
+type: "Docker named volume"
+volume_name: "neo4j_data"
+
+environment_variables:
+required:
+- "STEAM_API_KEY"
+- "STEAM_ID"
+- "NEO4J_URI"
+- "NEO4J_USERNAME"
+- "NEO4J_PASSWORD"
+- "NEO4J_DATABASE"
+
+phases:
+
+* id: "G0"
+  name: "Requirements and scope"
+  frequency: "once"
+  purpose: |
+  Establish the exact scope of the first version before implementation.
+  The project is primarily a graph visualisation and exploration tool,
+  not a recommendation engine.
+
+  prerequisites:
+
+  * "None"
+
+  tasks:
+
+  * "Confirm the Game, Genre, Tag, Developer, and Publisher node types."
+  * "Confirm the initial relationships."
+  * "Confirm owned games are the primary dataset."
+  * "Treat wishlist support as secondary."
+  * "Explicitly exclude recommendation logic from MVP."
+  * "Define the first interactive graph behaviours."
+
+  stop_gate:
+
+  * "Graph schema is documented."
+  * "MVP scope is agreed."
+  * "Recommendation-system functionality is explicitly excluded."
+  * "Wishlist support is identified as optional."
+
+* id: "G1"
+  name: "Python project bootstrap"
+  frequency: "once"
+  purpose: |
+  Establish the Python project using uv and create the repository structure.
+  Keep the initial project deliberately small until the architecture is proven.
+
+  prerequisites:
+
+  * "Windows"
+  * "Python installed"
+  * "uv installed"
+  * "Git installed"
+
+  tasks:
+
+  * "Create Git repository."
+  * "Initialise Python project with uv."
+  * "Create src layout."
+  * "Create tests directory."
+  * "Create .env.example."
+  * "Create .gitignore."
+  * "Install neo4j."
+  * "Install pydantic."
+  * "Install python-dotenv."
+  * "Install httpx."
+  * "Install pytest."
+
+  example_commands:
+
+  * "uv init"
+  * "uv add neo4j pydantic python-dotenv httpx"
+  * "uv add --dev pytest"
+
+  stop_gate:
+
+  * "uv run python -c "import neo4j, pydantic, httpx; print('OK')" succeeds."
+  * "Git repository is clean except for intended initial files."
+  * "No secrets are committed."
+
+* id: "G2"
+  name: "Neo4j Docker environment"
+  frequency: "once for setup; container started whenever database is needed"
+  purpose: |
+  Run Neo4j entirely inside Docker so that Neo4j does not need to be
+  installed directly on Windows. Use Docker Compose and a named volume
+  so database files remain outside the project repository.
+
+  prerequisites:
+
+  * "Docker Desktop installed."
+  * "G1 completed."
+
+  docker_compose:
+  image: "neo4j:2026.06.0"
+  ports:
+  - "7474:7474"
+  - "7687:7687"
+  persistence: "neo4j_data named volume"
+  authentication: "NEO4J_AUTH using an ignored environment file"
+
+  example_commands:
+  start: "docker compose --env-file docker/.env -f docker/compose.yaml up -d"
+  status: "docker ps"
+  stop: "docker compose --env-file docker/.env -f docker/compose.yaml down"
+  logs: "docker compose --env-file docker/.env -f docker/compose.yaml logs neo4j"
+
+  expected_interfaces:
+  browser: "http://localhost:7474"
+  bolt: "neo4j://localhost:7687"
+
+  stop_gate:
+
+  * "Neo4j container starts successfully."
+  * "Neo4j Browser is accessible."
+  * "Bolt port is accessible."
+  * "Neo4j data survives container recreation."
+  * "Neo4j password is not committed to Git."
+
+* id: "G3"
+  name: "Python to Neo4j connectivity"
+  frequency: "once for implementation; exercised by tests and application startup"
+  purpose: |
+  Establish the Python database layer before importing any Steam data.
+  The application should explicitly verify connectivity and centralise
+  Neo4j driver creation.
+
+  prerequisites:
+
+  * "G2 completed."
+  * "Python Neo4j package installed."
+
+  example_code: |
+  from neo4j import GraphDatabase
+
+  from steam_graph.config import (
+  NEO4J_DATABASE,
+  NEO4J_PASSWORD,
+  NEO4J_URI,
+  NEO4J_USERNAME,
+  )
+
+  def create_driver():
+  driver = GraphDatabase.driver(
+  NEO4J_URI,
+  auth=(NEO4J_USERNAME, NEO4J_PASSWORD),
+  )
+
+  ```
+    driver.verify_connectivity()
+
+    return driver
+  ```
+
+  stop_gate:
+
+  * "Python can connect to Neo4j."
+  * "verify_connectivity() succeeds."
+  * "A simple Cypher query can be executed."
+  * "Database configuration is loaded from environment variables."
+
+* id: "G4"
+  name: "Steam library ingestion"
+  frequency: "initially once; eventually daily or manually"
+  purpose: |
+  Retrieve the user's owned Steam games without coupling Steam retrieval
+  directly to Neo4j. The first implementation should retrieve and persist
+  raw data before attempting graph enrichment.
+
+  prerequisites:
+
+  * "G1 completed."
+  * "Steam API credentials available."
+  * "Steam profile/library visibility permits required data access."
+
+  tasks:
+
+  * "Implement SteamClient."
+  * "Retrieve owned games."
+  * "Include app information where available."
+  * "Persist raw response locally."
+  * "Log the number of games retrieved."
+  * "Do not write to Neo4j yet."
+
+  example_code: |
+  import httpx
+
+  class SteamClient:
+  BASE_URL = "https://api.steampowered.com"
+
+  ```
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+
+    def get_owned_games(self, steam_id: str) -> list[dict]:
+        response = httpx.get(
+            f"{self.BASE_URL}/IPlayerService/GetOwnedGames/v1/",
+            params={
+                "key": self.api_key,
+                "steamid": steam_id,
+                "include_appinfo": 1,
+                "include_played_free_games": 1,
+            },
+            timeout=30,
+        )
+
+        response.raise_for_status()
+
+        return response.json().get(
+            "response",
+            {},
+        ).get("games", [])
+  ```
+
+  raw_data:
+  path: "data/raw/owned_games.json"
+  reason: |
+  Preserve the external response so ingestion can be debugged and
+  normalisation logic can be changed without repeatedly hitting Steam.
+
+  stop_gate:
+
+  * "A repeatable import command retrieves the owned library."
+  * "Raw JSON is written successfully."
+  * "At least one real game is represented correctly."
+  * "Steam failures produce useful errors."
+  * "The frontend does not call Steam directly."
+
+* id: "G5"
+  name: "Steam data normalisation"
+  frequency: "once for implementation; executed on every import"
+  purpose: |
+  Translate Steam's external representation into explicit internal domain
+  models. External API structures should not become the application's
+  internal data model.
+
+  prerequisites:
+
+  * "G4 completed."
+
+  example_models: |
+  from pydantic import BaseModel
+
+  class SteamGame(BaseModel):
+  appid: int
+  name: str
+  playtime_minutes: int = 0
+  last_played: int | None = None
+  owned: bool = True
+  wishlist: bool = False
+
+  class GameMetadata(BaseModel):
+  appid: int
+  name: str
+  genres: list[str] = []
+  tags: list[str] = []
+  developers: list[str] = []
+  publishers: list[str] = []
+  release_date: str | None = None
+  header_image: str | None = None
+
+  class Game(BaseModel):
+  appid: int
+  name: str
+  playtime_minutes: int = 0
+  last_played: int | None = None
+  owned: bool = False
+  wishlist: bool = False
+  genres: list[str] = []
+  tags: list[str] = []
+  developers: list[str] = []
+  publishers: list[str] = []
+  release_date: str | None = None
+  header_image: str | None = None
+
+  stop_gate:
+
+  * "Raw Steam data can be converted into Game models."
+  * "Malformed data is detected."
+  * "Normalised models do not depend on Steam-specific response structure."
+
+* id: "G6"
+  name: "Metadata enrichment"
+  frequency: "weekly/monthly or when metadata is missing"
+  purpose: |
+  Enrich games with genres, tags, developers, publishers, release dates,
+  and image metadata. Keep this separate from the dynamic library/playtime
+  update process because metadata changes much less frequently.
+
+  prerequisites:
+
+  * "G5 completed."
+  * "At least 10 representative games available."
+
+  strategy:
+
+  * "Cache metadata responses locally."
+  * "Do not repeatedly request unchanged metadata."
+  * "Start with approximately 10 games."
+  * "Manually inspect the enriched results before importing the full library."
+
+  raw_data_structure: |
+  data/raw/
+  owned_games.json
+  appdetails/ <appid>.json
+
+  stop_gate:
+
+  * "Ten representative games have correct metadata."
+  * "Genres are correctly mapped."
+  * "Tags are correctly mapped."
+  * "Developers are correctly mapped."
+  * "Publishers are correctly mapped."
+  * "Missing metadata is handled gracefully."
+  * "Metadata can be refreshed without re-fetching everything unnecessarily."
+
+* id: "G7"
+  name: "Neo4j schema and graph import"
+  frequency: "schema once; import on every ingestion"
+  purpose: |
+  Convert normalised Game objects into the Neo4j graph. Imports must be
+  idempotent so running the importer repeatedly does not create duplicate
+  games, tags, genres, developers, or publishers.
+
+  prerequisites:
+
+  * "G3 completed."
+  * "G6 completed."
+
+  schema_constraints:
+
+  * |
+    CREATE CONSTRAINT game_appid_unique IF NOT EXISTS
+    FOR (g:Game)
+    REQUIRE g.appid IS UNIQUE;
+  * |
+    CREATE CONSTRAINT genre_name_unique IF NOT EXISTS
+    FOR (g:Genre)
+    REQUIRE g.name IS UNIQUE;
+  * |
+    CREATE CONSTRAINT tag_name_unique IF NOT EXISTS
+    FOR (t:Tag)
+    REQUIRE t.name IS UNIQUE;
+  * |
+    CREATE CONSTRAINT developer_name_unique IF NOT EXISTS
+    FOR (d:Developer)
+    REQUIRE d.name IS UNIQUE;
+  * |
+    CREATE CONSTRAINT publisher_name_unique IF NOT EXISTS
+    FOR (p:Publisher)
+    REQUIRE p.name IS UNIQUE;
+
+  example_game_import: |
+  MERGE (g:Game {appid: $appid})
+  SET
+  g.name = $name,
+  g.playtime_minutes = $playtime_minutes,
+  g.last_played = $last_played,
+  g.owned = $owned,
+  g.wishlist = $wishlist,
+  g.release_date = $release_date,
+  g.header_image = $header_image
+
+  example_tag_import: |
+  MERGE (g:Game {appid: $appid})
+
+  WITH g
+
+  UNWIND $tags AS tag_name
+
+  MERGE (t:Tag {name: tag_name})
+
+  MERGE (g)-[:HAS_TAG]->(t)
+
+  example_genre_import: |
+  MERGE (g:Game {appid: $appid})
+
+  WITH g
+
+  UNWIND $genres AS genre_name
+
+  MERGE (genre:Genre {name: genre_name})
+
+  MERGE (g)-[:HAS_GENRE]->(genre)
+
+  stop_gate:
+
+  * "Full owned library exists in Neo4j."
+  * "Repeated imports do not duplicate nodes."
+  * "Game count is correct."
+  * "Tag count is plausible."
+  * "Genre count is plausible."
+  * "Relationships exist."
+  * "Games can be queried with their tags and genres."
+
+* id: "G8"
+  name: "Graph query layer"
+  frequency: "once for implementation; executed on every graph request"
+  purpose: |
+  Design focused Cypher queries for graph exploration. Never expose the
+  entire database to the frontend by default.
+
+  prerequisites:
+
+  * "G7 completed."
+
+  example_queries:
+
+  game_neighbourhood: |
+  MATCH path =
+  (g:Game {appid: $appid})
+  -[:HAS_TAG|HAS_GENRE]-
+  (category)
+  RETURN path;
+
+  shared_tags: |
+  MATCH
+  (g:Game {appid: $appid})
+  -[:HAS_TAG]->(tag:Tag)
+  <-[:HAS_TAG]-(other:Game)
+
+  ```
+  WHERE g <> other
+
+  RETURN
+      other,
+      collect(tag.name) AS shared_tags
+  ORDER BY size(shared_tags) DESC
+  LIMIT $limit;
+  ```
+
+  common_tags: |
+  MATCH (g:Game)-[:HAS_TAG]->(t:Tag)
+  RETURN t.name, count(g) AS games
+  ORDER BY games DESC
+  LIMIT 30;
+
+  graph_principle: |
+  Graph requests should generally begin from a selected game, tag,
+  genre, or search result and expand outward in controlled steps.
+
+  stop_gate:
+
+  * "A selected game can return its tags and genres."
+  * "Games sharing tags can be found."
+  * "Graph queries use parameters rather than string interpolation."
+  * "Queries have sensible limits."
+  * "The entire database is never rendered by default."
+
+* id: "G9"
+  name: "FastAPI graph API"
+  frequency: "once for implementation; running whenever the application is used"
+  purpose: |
+  Provide a small HTTP API between the frontend and Neo4j. The API should
+  hide Neo4j-specific implementation details and expose a stable graph
+  representation.
+
+  prerequisites:
+
+  * "G8 completed."
+
+  initial_endpoints:
+
+  * "GET /api/games/{appid}"
+  * "GET /api/games/{appid}/graph"
+  * "GET /api/tags/{name}/graph"
+  * "GET /api/search?q={query}"
+  * "GET /api/genres/{name}/graph"
+
+  graph_response_shape:
+  nodes:
+  - "id"
+  - "label"
+  - "type"
+  - "properties"
+  edges:
+  - "source"
+  - "target"
+  - "type"
+
+  example_response: |
+  {
+  "nodes": [
+  {
+  "id": "game:1245620",
+  "label": "Elden Ring",
+  "type": "game"
+  },
+  {
+  "id": "tag:open-world",
+  "label": "Open World",
+  "type": "tag"
+  }
+  ],
+  "edges": [
+  {
+  "source": "game:1245620",
+  "target": "tag:open-world",
+  "type": "HAS_TAG"
+  }
+  ]
+  }
+
+  stop_gate:
+
+  * "API starts locally."
+  * "API can retrieve a game."
+  * "API can retrieve a graph subgraph."
+  * "API returns JSON rather than Neo4j driver objects."
+  * "API errors are handled cleanly."
+
+* id: "G10"
+  name: "Interactive graph frontend"
+  frequency: "once for implementation; running whenever application is used"
+  purpose: |
+  Build the primary user interface as an interactive network graph rather
+  than a static chart or table.
+
+  prerequisites:
+
+  * "G9 completed."
+  * "Node.js/npm available if TypeScript is selected."
+
+  preferred_stack:
+  frontend: "TypeScript/JavaScript"
+  graph_renderer: "Cytoscape.js"
+  backend: "FastAPI"
+
+  required_interactions:
+
+  * "Zoom."
+  * "Pan."
+  * "Drag nodes."
+  * "Click nodes."
+  * "Search games."
+  * "Centre graph on selected game."
+  * "Expand selected game."
+  * "Expand tags."
+  * "Expand genres."
+  * "Display selected-game metadata."
+  * "Hide/show node categories."
+
+  visual_semantics:
+  Game:
+  suggested_shape: "ellipse"
+  Tag:
+  suggested_shape: "diamond"
+  Genre:
+  suggested_shape: "rectangle"
+  Developer:
+  suggested_shape: "triangle"
+  Publisher:
+  suggested_shape: "ellipse"
+
+  property_visualisation:
+
+  * "Consider using game node size to represent playtime."
+  * "Consider using opacity/border to distinguish owned and wishlist games."
+  * "Do not overload the graph with too many simultaneous visual encodings."
+
+  stop_gate:
+
+  * "A graph can be rendered in the browser."
+  * "Nodes can be dragged."
+  * "Graph can be zoomed and panned."
+  * "Clicking a node displays information."
+  * "A graph can be expanded dynamically."
+  * "The browser never needs direct access to Neo4j."
+
+* id: "G11"
+  name: "Progressive graph exploration"
+  frequency: "once for implementation"
+  purpose: |
+  Prevent the application from attempting to render hundreds or thousands
+  of nodes at startup. Graph exploration should be progressive and centred
+  around user-selected nodes.
+
+  behaviour: |
+  Initial:
+  Game
+
+  First expansion:
+  Game
+  |
+  +-- Tags
+  +-- Genres
+
+  Second expansion:
+  Game
+  |
+  +-- Tag
+  |
+  +-- Related games
+
+  Further expansion:
+  Game
+  |
+  +-- Tag
+  |
+  +-- Games
+  |
+  +-- Tags
+
+  stop_gate:
+
+  * "Opening the application does not render the entire library."
+  * "Users can expand the graph intentionally."
+  * "Expansion requests are bounded."
+  * "Graph remains usable with a large library."
+
+* id: "G12"
+  name: "Search and filters"
+  frequency: "once for implementation"
+  purpose: |
+  Make the graph useful for navigating a large personal library.
+
+  initial_filters:
+
+  * "Owned."
+  * "Wishlist."
+  * "Genre."
+  * "Tag."
+  * "Minimum playtime."
+  * "Maximum playtime."
+  * "Show/hide tags."
+  * "Show/hide genres."
+  * "Show/hide developers."
+  * "Show/hide publishers."
+
+  example_ui: |
+  Search: [ Elden Ring                    ]
+
+  Ownership:
+  [x] Owned
+  [ ] Wishlist
+
+  Categories:
+  [x] Tags
+  [x] Genres
+
+  Playtime:
+  Minimum: 0h
+  Maximum: 100h
+
+  stop_gate:
+
+  * "Game search works."
+  * "Ownership filtering works."
+  * "At least tag/genre filtering works."
+  * "Filters affect graph queries rather than only hiding already-loaded nodes."
+
+* id: "G13"
+  name: "Wishlist support"
+  frequency: "optional; metadata refreshed weekly/monthly"
+  purpose: |
+  Extend the visual graph to include wishlist games while keeping owned
+  games as the primary dataset.
+
+  prerequisites:
+
+  * "G12 completed."
+  * "Owned-library workflow is stable."
+
+  representation:
+  owned: "Game.owned = true"
+  wishlist: "Game.wishlist = true"
+
+  visualisation:
+  owned: "Solid/high-opacity node"
+  wishlist: "Different border, colour, or opacity"
+
+  intended_use: |
+  Allow users to visually inspect how wishlist games connect to their
+  existing library through shared tags and genres.
+
+  stop_gate:
+
+  * "Wishlist games can coexist with owned games."
+  * "Wishlist games are visually distinguishable."
+  * "Owned library remains the primary graph."
+
+* id: "G14"
+  name: "Automated updates"
+  frequency:
+  library_data: "daily"
+  metadata: "weekly/monthly"
+  full_rebuild: "manual"
+
+  purpose: |
+  Automate updates after the ingestion and visualisation pipeline is stable.
+
+  dynamic_data:
+
+  * "Owned games."
+  * "Playtime."
+  * "Last played."
+
+  relatively_static_data:
+
+  * "Genres."
+  * "Tags."
+  * "Developers."
+  * "Publishers."
+  * "Release date."
+  * "Images."
+
+  manual_operations:
+
+  * "Schema migrations."
+  * "Full database rebuild."
+  * "Major metadata refresh."
+
+  stop_gate:
+
+  * "Daily update is idempotent."
+  * "Metadata refresh does not unnecessarily re-fetch unchanged data."
+  * "Failures are logged."
+  * "A failed update does not corrupt the existing graph."
+
+testing:
+principles:
+- "Test ingestion separately from Neo4j persistence."
+- "Test normalisation using saved raw fixtures."
+- "Test Cypher queries against a controlled test database where practical."
+- "Test API response schemas."
+- "Test graph expansion limits."
+- "Test idempotency."
+
+initial_tests:
+- "Steam response fixture produces expected Game model."
+- "Malformed Steam data fails validation."
+- "Neo4j connectivity succeeds."
+- "Game import is idempotent."
+- "Tag relationships are idempotent."
+- "Genre relationships are idempotent."
+- "Graph query returns expected nodes and edges."
+- "API returns stable JSON structure."
+
+security:
+rules:
+- "Never commit Steam API keys."
+- "Never commit Neo4j passwords."
+- "Use .env files that are ignored by Git."
+- "Use parameterised Cypher queries."
+- "Do not expose Neo4j Bolt port outside localhost unless there is a deliberate reason."
+- "Do not expose the FastAPI development server publicly."
+- "Do not store unnecessary personal Steam data."
+
+operational_commands:
+start_database: "docker compose --env-file docker/.env -f docker/compose.yaml up -d"
+stop_database: "docker compose --env-file docker/.env -f docker/compose.yaml down"
+database_status: "docker ps"
+database_logs: "docker compose --env-file docker/.env -f docker/compose.yaml logs neo4j"
+import_library: "uv run python scripts/import_library.py"
+update_library: "uv run python scripts/update_library.py"
+run_tests: "uv run pytest"
+run_api: "uv run uvicorn steam_graph.visualisation.api:app --reload"
+
+execution_frequency:
+development:
+- "Run Neo4j whenever working on database/API functionality."
+- "Run tests after each meaningful change."
+- "Run imports manually while developing."
+daily:
+- "Refresh owned-game/playtime/last-played information."
+weekly_or_monthly:
+- "Refresh relatively static metadata."
+manual:
+- "Schema migrations."
+- "Full graph rebuild."
+- "Major application upgrades."
+
+definition_of_done:
+mvp:
+- "Neo4j runs exclusively through Docker."
+- "Owned Steam games can be imported."
+- "Game metadata is enriched."
+- "Games, tags, genres, developers, and publishers exist as graph entities."
+- "Graph relationships are queryable."
+- "FastAPI exposes graph subgraphs."
+- "Browser renders an interactive graph."
+- "Nodes can be selected, dragged, zoomed, and expanded."
+- "Games can be searched."
+- "Basic filters work."
+- "The entire graph is not rendered by default."
+- "No recommendation engine is present."
+- "Imports are idempotent."
+- "Secrets are not committed."
+
+future_ideas:
+explicitly_deferred:
+- "Recommendation scoring."
+- "Machine-learning recommendations."
+- "Game similarity edges stored permanently."
+- "Multi-user support."
+- "Public deployment."
+- "Cloud-hosted Neo4j."
+- "Advanced analytics."
+- "Social features."
+
+copilot_guidance:
+role: |
+Act as a senior Python/backend engineer helping implement this project.
+Follow the architecture and phase boundaries in this document.
+
+rules:
+- "Do not implement future phases prematurely."
+- "Do not introduce recommendation-system functionality."
+- "Do not replace Neo4j with a relational database."
+- "Do not require Neo4j to be installed locally."
+- "Use Docker Compose for Neo4j."
+- "Use uv for Python dependency management."
+- "Prefer type hints."
+- "Prefer small, testable functions."
+- "Prefer explicit domain models."
+- "Use parameterised Cypher."
+- "Use MERGE for idempotent entity/relationship creation where appropriate."
+- "Keep external Steam representations separate from internal domain models."
+- "Do not make frontend code directly communicate with Neo4j."
+- "Do not fetch Steam data directly from the frontend."
+- "Do not render the entire graph unless explicitly requested."
+- "Keep graph expansion bounded."
+- "Add tests alongside meaningful implementation changes."
+- "Do not add dependencies without a clear reason."
+- "Do not introduce NetworkX unless a concrete requirement emerges."
+- "Do not introduce pandas unless a concrete tabular-data requirement emerges."
+- "Prefer the official Neo4j Python driver."
+- "Keep secrets in environment variables."
+- "Never hard-code API keys or passwords."
+
+phase_execution_rule: |
+Before implementing a requested feature, identify which project phase it
+belongs to. Check that the prerequisites and stop-gate for that phase have
+been satisfied. If they have not, explain what prerequisite is missing
+instead of silently jumping ahead.
+
+implementation_style:
+- "Python 3.x."
+- "uv."
+- "Pydantic models."
+- "httpx for HTTP."
+- "Neo4j official Python driver."
+- "FastAPI for API layer."
+- "TypeScript/JavaScript frontend for interactive graph."
+- "Cytoscape.js is the preferred initial graph visualisation candidate."
+
+when_asked_to_modify_architecture: |
+Explain the trade-offs before making a major architectural change.
+Preserve the project's core goal: an interactive visual exploration tool
+for a personal Steam library.
+
+when_asked_to_add_recommendations: |
+Treat this as a future feature request. Do not add recommendation logic
+to the MVP architecture unless the user explicitly changes the project
+scope.
+
+when_generating_code:
+- "Include tests for non-trivial behaviour."
+- "Use configuration from environment variables."
+- "Use dependency injection where it materially improves testing."
+- "Avoid global database connections."
+- "Close Neo4j drivers correctly."
+- "Use explicit return types where useful."
+- "Use structured logging for ingestion/update operations."
+- "Handle Steam API failures gracefully."
+- "Make ingestion resumable or safely repeatable where practical."
+
+decision_log:
+
+* decision: "Neo4j runs in Docker rather than being installed locally."
+  reason: "The user already has Docker and prefers avoiding separate local applications."
+
+* decision: "Neo4j is the graph source of truth."
+  reason: "The core problem is graph traversal and visualisation."
+
+* decision: "The application is not a recommendation system."
+  reason: "The user primarily wants to visualise relationships between games, tags, and genres."
+
+* decision: "Owned games are the primary dataset."
+  reason: "The user's main interest is their existing Steam library."
+
+* decision: "Wishlist is optional."
+  reason: "The user may want wishlist visualisation later."
+
+* decision: "Progressive graph expansion is required."
+  reason: "Rendering the complete library simultaneously would become visually overwhelming."
+
+* decision: "Frontend should be a proper interactive web graph."
+  reason: "The primary UX requirement is an interactive network graph with zooming, panning, node selection, and expansion."
+
+* decision: "FastAPI separates frontend and Neo4j."
+  reason: "The browser should consume a stable application API rather than directly depend on the database."
+
+* decision: "Steam data is cached before graph import."
+  reason: "This makes ingestion reproducible, debuggable, and less dependent on external API availability."
+
+* decision: "Similarity is derived rather than stored initially."
+  reason: "Games that share tags/genres already have an implicit relationship in the graph; a permanent SIMILAR_TO edge is unnecessary for MVP."
+
+---
+
+# Initial implementation order
+
+The implementation should proceed in exactly this order:
+
+1. G0 — Requirements and scope
+2. G1 — Python/uv project
+3. G2 — Neo4j Docker environment
+4. G3 — Python → Neo4j connectivity
+5. G4 — Steam library ingestion
+6. G5 — Data normalisation
+7. G6 — Metadata enrichment for 10 games
+8. G7 — Neo4j graph import
+9. G8 — Graph queries
+10. G9 — FastAPI
+11. G10 — Interactive graph frontend
+12. G11 — Progressive graph expansion
+13. G12 — Search and filters
+14. G13 — Wishlist support
+15. G14 — Automated updates
+
+Do not skip a stop-gate merely because the next phase appears easy.
